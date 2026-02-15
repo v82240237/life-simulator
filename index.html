@@ -390,35 +390,50 @@ function finish(title, detail) {
 
   report += "<br>";
 
-  // =====================================================
-  // 定期定額 6% 複利退休試算
-  // =====================================================
+// =====================================================
+// 定期定額 6% 複利退休試算
+// =====================================================
 
-  const monthlySave = monthlyIncome * 0.3;
-  const months = (retireAge - initialAge) * 12;
-  const r = 0.06 / 12;
+const monthlySave = monthlyIncome * 0.3;
+const months = (retireAge - initialAge) * 12;
+const r = 0.06 / 12;
 
-  // FV
-  let retireFund = monthlySave * ((Math.pow(1 + r, months) - 1) / r);
-  retireFund = Math.round(retireFund);
+// FV
+let retireFund = monthlySave * ((Math.pow(1 + r, months) - 1) / r);
+retireFund = Math.round(retireFund);
 
-  // 月配息
-  let monthlyCash = retireFund * 0.06 / 12;
-  monthlyCash = Math.round(monthlyCash);
+// 月配息
+let monthlyCash = retireFund * 0.06 / 12;
+monthlyCash = Math.round(monthlyCash);
 
-  // ===== 用退休金再算一次可撐幾年 =====
-  const annualCost = 600000;
-  let investYears = retireFund / annualCost;
+report += `<b>假設同樣條件下，定期定額 6% 複利：</b><br>`;
+report += `退休時可累積：約 ${fmt(retireFund)} 元<br>`;
+report += `6% 配息後每月現金流：約 ${fmt(monthlyCash)} 元<br>`;
+
+// ===== 用退休金 + 配息 抵銷後再算可撐幾年 =====
+
+const annualCost = 600000;
+const annualDividend = retireFund * 0.06;
+
+if (annualDividend >= annualCost) {
+
+  report += `恭喜您，已可自在的度過餘生~<br>`;
+
+} else {
+
+  const realSpend = annualCost - annualDividend;
+
+  let investYears = retireFund / realSpend;
   investYears = Math.round(investYears * 10) / 10;
 
   let investLiveAge = retireAge + investYears;
   investLiveAge = Math.round(investLiveAge * 10) / 10;
 
-  report += `<b>假設同樣條件下，定期定額 6% 複利：</b><br>`;
-  report += `退休時可累積：約 ${fmt(retireFund)} 元<br>`;
-  report += `6% 配息後每月現金流：約 ${fmt(monthlyCash)} 元<br>`;
   report += `剩餘可用 ${investYears} 年，可自在活到 ${investLiveAge} 歲<br>`;
-  report += `<span class="small">（以目前月收入30%定期投入，年化6%估算）</span><br><br>`;
+}
+
+report += `<span class="small">（以目前月收入30%定期投入，年化6%估算）</span><br><br>`;
+
 
   // ===========================
   // 重大事件
