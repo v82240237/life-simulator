@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>人生財務模擬器</title>
+<style>
+  body { font-family: "Microsoft JhengHei", Arial, sans-serif; background:#f4f4f4; padding:20px; }
+  .box { background:#fff; padding:20px; border-radius:12px; max-width:720px; }
+  h2 { margin:0 0 10px 0; }
+  .row { display:flex; align-items:center; gap:12px; margin:12px 0; }
+  .row label { width:120px; }
+  input[type="number"] { flex:1; padding:10px; border:1px solid #bbb; border-radius:8px; font-size:16px; }
+  .checks { margin:12px 0; display:flex; flex-direction:column; gap:10px; font-size:18px; }
+  button { padding:10px 16px; font-size:16px; border:2px solid #111; background:#fff; border-radius:10px; cursor:pointer; }
+  button:disabled { opacity:0.45; cursor:not-allowed; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .status { margin-top:14px; font-size:18px; line-height:1.65; min-height:84px; }
+  .topbar { display:flex; justify-content:space-between; gap:12px; font-size:18px; margin-bottom:8px; }
+  .small { color:#666; font-size:13px; margin-top:8px; }
+  .chip { background:#efefef; padding:5px 10px; border-radius:999px; font-size:13px; }
+  #sim { display:none; }
+</style>
+</head>
+<body>
+
+<div id="setup" class="box">
+  <h2>模擬設定</h2>
+
+  <div class="row">
+    <label for="ageInput">目前年齡</label>
+    <input id="ageInput" type="number" min="0" step="1" placeholder="例如 26" />
+  </div>
+
+  <div class="row">
+    <label for="retireInput">退休年齡</label>
+    <input id="retireInput" type="number" min="0" step="1" placeholder="例如 65" />
+  </div>
+
+  <div class="row">
+    <label for="incomeInput">月收入</label>
+    <input id="incomeInput" type="number" min="0" step="1" placeholder="例如 42000" />
+  </div>
+
+  <div class="row">
+    <label for="savingInput">目前存款</label>
+    <input id="savingInput" type="number" min="0" step="1" placeholder="例如 480000" />
+  </div>
+
+  <div class="checks">
+    <label><input type="checkbox" id="medicalIns" /> 有醫療險</label>
+    <label><input type="checkbox" id="accidentIns" /> 有意外險</label>
+  </div>
+
+  <button id="btnStart" disabled>開始模擬</button>
+  <div class="small">※ 必填：目前年齡、退休年齡、月收入、目前存款（保險可勾可不勾）</div>
+</div>
+
+<div id="sim" class="box">
+  <div class="topbar">
+    <div>目前年齡：<b id="nowAge"></b> <span class="chip" id="stateChip">工作中</span></div>
+    <div>目前存款：<b id="nowMoney"></b></div>
+  </div>
+
+  <div class="status" id="status">您現在在辛勤工作中，無事發生</div>
+
+  <div class="checks" style="margin-top:10px;">
+    <label><input type="checkbox" id="pauseOnEvent" /> 觸發事件後暫停</label>
+  </div>
+
+  <div class="controls">
+    <button id="btnSlow">減速</button>
+    <button id="btnFast">加速</button>
+    <button id="btnPause">暫停</button>
+    <button id="btnResume">繼續</button>
+    <button id="btnRestart">重新設定</button>
+  </div>
+
+  <div class="small" id="speedInfo"></div>
+</div>
+
+<script>
+(() => {
+  // ===== DOM refs (避免命名衝突) =====
+  const $ = (id) => document.getElementById(id);
+
+  const setupEl = $("setup");
+  const simEl = $("sim");
+
+  const ageInputEl = $("ageInput");
+  const retireInputEl = $("retireInput");
+  const incomeInputEl = $("incomeInput");
+  const savingInputEl = $("savingInput");
+
+  const medicalInsEl = $("medicalIns");
+  const accidentInsEl = $("accidentIns");
+
+  const btnStart = $("btnStart");
+
+  const nowAgeEl = $("nowAge");
+  const nowMoneyEl = $("nowMoney");
+  const statusEl = $("status");
+  const stateChipEl = $("stateChip");
+
+  const pauseOnEventEl = $("pauseOnEvent");
+
+  const btnSlow = $("btnSlow");
+  const btnFast = $("btnFast");
+  const btnPause = $("btnPause");
+  const btnResume = $("btnResume");
+  const btnRestart = $("btnRestart");
+  const speedInfoEl = $("speedInfo");
+
+  // ===== simulation state =====
+  let initialAge = 0;
+  let curAge = 0;
+  let retireAge = 0;
+  let monthlyIncome = 0;
+  let savings = 0;
+
+  let hasMedical = false;
+  let hasAccident = false;
+
+  let timer = null;
+  let isPaused = false;
+  let isFinished = false;
+
+  // 速度檔位：2s 1s 0.7s 0.5s 0.3s
+  const speedLevelsMs = [2000, 1000, 700, 500, 300];
+  let speedIndex = 2; // 預設 0.7s/年
+
+  // 統計
+  let totalLoss = 0;
+  /** @type {{age:number, type:'medical'|'accident'|'death'|'bankrupt', loss:number, text:string}[]} */
+  let eventLog = [];
+
+  // ===== helpers =====
+  const fmt = (n) => Math.floor(n).toLocaleString("zh-TW");
+
+  function updateSpeedInfo() {
+    speedInfoEl.textContent = `速度：${(speedLevelsMs[speedIndex]/1000)} 秒 / 年`;
+  }
+
+  function stopTimer() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  function startTimerIfNeeded() {
+    stopTimer();
+    if (!isFinished && !isPaused) {
+      timer = setInterval(runOneYear, speedLevelsMs[speedIndex]);
+    }
+  }
+
+  function setStatus(text, chip="工作中") {
+    statusEl.textContent = text;
+    stateChipEl.textContent = chip;
+  }
+
+  // ===== validation (Safari / iPad autofill-safe) =====
+  function validateInputs() {
+    const a = Number(ageInputEl.value);
+    const r = Number(retireInputEl.value);
+    const i = Number(incomeInputEl.value);
+    const s = Number(savingInputEl.value);
+
+    const valid =
+      Number.isFinite(a) && Number.isFinite(r) && Number.isFinite(i) && Number.isFinite(s) &&
+      ageInputEl.value !== "" && retireInputEl.value !== "" && incomeInputEl.value !== "" && savingInputEl.value !== "" &&
+      a > 0 && r > a && i >= 0 && s >= 0;
+
+    btnStart.disabled = !valid;
+  }
+
+  // 任何輸入變更都驗證
+  [ageInputEl, retireInputEl, incomeInputEl, savingInputEl].forEach(el => {
+    el.addEventListener("input", validateInputs);
+    el.addEventListener("change", validateInputs);
+    el.addEventListener("keyup", validateInputs);
+  });
+
+  // Safari 自動填值可能不觸發事件 → 用輕量輪詢保險
+  setInterval(validateInputs, 250);
+  validateInputs();
+
+  // ===== UI switches =====
+  function showSetup() {
+    stopTimer();
+    isPaused = false;
+    isFinished = false;
+    setupEl.style.display = "block";
+    simEl.style.display = "none";
+  }
+
+  function showSim() {
+    setupEl.style.display = "none";
+    simEl.style.display = "block";
+  }
+
+  // ===== start simulation =====
+  btnStart.addEventListener("click", () => {
+    // 讀取設定
+    initialAge = Number(ageInputEl.value);
+    curAge = initialAge;
+    retireAge = Number(retireInputEl.value);
+    monthlyIncome = Number(incomeInputEl.value);
+    savings = Number(savingInputEl.value);
+
+    hasMedical = medicalInsEl.checked;
+    hasAccident = accidentInsEl.checked;
+
+    totalLoss = 0;
+    eventLog = [];
+
+    isPaused = false;
+    isFinished = false;
+
+    // 初始顯示
+    nowAgeEl.textContent = fmt(curAge);
+    nowMoneyEl.textContent = fmt(savings);
+    setStatus("您現在在辛勤工作中，無事發生", "工作中");
+
+    updateSpeedInfo();
+    showSim();
+
+    // 立即跑一次，再進入計時
+    runOneYear();
+    startTimerIfNeeded();
+  });
+
+  // ===== controls =====
+  btnFast.addEventListener("click", () => {
+    if (speedIndex < speedLevelsMs.length - 1) speedIndex++;
+    updateSpeedInfo();
+    startTimerIfNeeded();
+  });
+
+  btnSlow.addEventListener("click", () => {
+    if (speedIndex > 0) speedIndex--;
+    updateSpeedInfo();
+    startTimerIfNeeded();
+  });
+
+  btnPause.addEventListener("click", () => {
+    if (isFinished) return;
+    isPaused = true;
+    stopTimer();
+    setStatus("已暫停（可按「繼續」）", "暫停中");
+  });
+
+  btnResume.addEventListener("click", () => {
+    if (isFinished) return;
+    isPaused = false;
+    setStatus("您現在在辛勤工作中，無事發生", "工作中");
+    startTimerIfNeeded();
+  });
+
+  btnRestart.addEventListener("click", () => {
+    showSetup();
+  });
+
+  // ===== simulation core =====
+  function runOneYear() {
+    if (isFinished) return;
+
+    // 先判斷是否已到退休
+    if (curAge >= retireAge) {
+      finish("退休結算", "恭喜達到預期退休年齡，模擬結束。");
+      return;
+    }
+
+    // 推進一年
+    curAge += 1;
+
+    // 每年存入：月收入 30% * 12
+    savings += monthlyIncome * 0.3 * 12;
+
+    // 存款不可為負
+    if (savings < 0) savings = 0;
+
+    // 更新顯示
+    nowAgeEl.textContent = fmt(curAge);
+    nowMoneyEl.textContent = fmt(savings);
+
+    // 平常訊息
+    setStatus("您現在在辛勤工作中，無事發生", "工作中");
+
+    // 每 5 年事件（從起始年齡算）
+    const yearsPassed = curAge - initialAge;
+    if (yearsPassed > 0 && yearsPassed % 5 === 0) {
+      triggerEvent();
+
+      // 若勾選「觸發事件後暫停」且未結束 → 自動暫停等待繼續
+      if (!isFinished && pauseOnEventEl.checked) {
+        isPaused = true;
+        stopTimer();
+        stateChipEl.textContent = "事件暫停";
+        // statusEl 已在 triggerEvent() 裡寫好
+      }
+    }
+
+    // 破產結束（資金耗盡）
+    if (!isFinished && savings <= 0) {
+      eventLog.push({ age: curAge, type: "bankrupt", loss: 0, text: `${curAge}歲 資金耗盡（破產）` });
+      finish("資金耗盡", "資金已耗盡，人生破產，本次模擬結束。");
+      return;
+    }
+
+    // 退休結算（若剛好到退休年齡）
+    if (!isFinished && curAge >= retireAge) {
+      finish("退休結算", "恭喜達到預期退休年齡，模擬結束。");
+      return;
+    }
+  }
+
+  function triggerEvent() {
+    // 機率：死亡2%、醫療15%、意外10%、無事63%
+    const r = Math.random() * 100;
+
+    // 死亡
+    if (r < 2) {
+      eventLog.push({ age: curAge, type: "death", loss: 0, text: `${curAge}歲 死亡意外（模擬結束）` });
+      finish("死亡意外", "您不幸的遭遇了死亡意外，本次模擬結束。");
+      return;
+    }
+
+    // 醫療事故
+    if (r < 17) {
+      if (hasMedical) {
+        setStatus("您遭遇了醫療事故，生了個重病，但因為醫療險避免了 30 萬的損失。", "事件：醫療");
+      } else {
+        const loss = 300000;
+        savings -= loss;
+        if (savings < 0) savings = 0;
+        totalLoss += loss;
+        eventLog.push({ age: curAge, type: "medical", loss, text: `${curAge}歲 醫療事故 -${fmt(loss)}` });
+        nowMoneyEl.textContent = fmt(savings);
+        setStatus("您遭遇了醫療事故，生了個重病，失去了 30 萬元。", "事件：醫療");
+      }
+      return;
+    }
+
+    // 意外事故
+    if (r < 27) {
+      if (hasAccident) {
+        setStatus("您遭遇了意外事故，但因為意外險避免了 20 萬的損失。", "事件：意外");
+      } else {
+        const loss = 200000;
+        savings -= loss;
+        if (savings < 0) savings = 0;
+        totalLoss += loss;
+        eventLog.push({ age: curAge, type: "accident", loss, text: `${curAge}歲 意外事故 -${fmt(loss)}` });
+        nowMoneyEl.textContent = fmt(savings);
+        setStatus("您遭遇了意外事故，失去了 20 萬元。", "事件：意外");
+      }
+      return;
+    }
+
+    // 無事發生（不寫進結算清單）
+    setStatus("這 5 年您過的風平浪靜，辛勤的工作。", "事件：無事");
+  }
+
+  function finish(title, detail) {
+    isFinished = true;
+    isPaused = false;
+    stopTimer();
+
+    // 結算報告：只列出有損失/結束類事件（無事不列）
+    let report = "";
+    report += `<b>${detail}</b><br><br>`;
+    report += `結束原因：${title}<br>`;
+    report += `最終年齡：${fmt(curAge)}<br>`;
+    report += `剩餘存款：${fmt(savings)}<br><br>`;
+
+    // 事件清單（依你要求：無事不列）
+    const list = eventLog.filter(e => e.type !== "bankrupt" || true); // 破產也列
+    if (list.length > 0) {
+      report += `<b>重大事件紀錄：</b><br>`;
+      report += list.map(e => {
+        // 損失為 0 的死亡/破產也照樣列
+        if (e.loss > 0) return `・${e.text}（損失 ${fmt(e.loss)}）`;
+        return `・${e.text}`;
+      }).join("<br>");
+      report += "<br><br>";
+    }
+
+    report += `這輩子總計損失：${fmt(totalLoss)}<br>`;
+    report += `<span class="small">（註：保險吸收的金額不算進「損失」，因為存款未扣款）</span>`;
+
+    statusEl.innerHTML = report;
+    stateChipEl.textContent = "已結算";
+  }
+})();
+</script>
+
+</body>
+</html>
