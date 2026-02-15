@@ -361,36 +361,50 @@
     setStatus("這 5 年您過的風平浪靜，辛勤的工作。", "事件：無事");
   }
 
-  function finish(title, detail) {
-    isFinished = true;
-    isPaused = false;
-    stopTimer();
+function finish(title, detail) {
+  isFinished = true;
+  isPaused = false;
+  stopTimer();
 
-    // 結算報告：只列出有損失/結束類事件（無事不列）
-    let report = "";
-    report += `<b>${detail}</b><br><br>`;
-    report += `結束原因：${title}<br>`;
-    report += `最終年齡：${fmt(curAge)}<br>`;
-    report += `剩餘存款：${fmt(savings)}<br><br>`;
+  let report = "";
+  report += `<b>${detail}</b><br><br>`;
+  report += `結束原因：${title}<br>`;
+  report += `最終年齡：${fmt(curAge)}<br>`;
+  report += `剩餘存款：${fmt(savings)}<br>`;
 
-    // 事件清單（依你要求：無事不列）
-    const list = eventLog.filter(e => e.type !== "bankrupt" || true); // 破產也列
-    if (list.length > 0) {
-      report += `<b>重大事件紀錄：</b><br>`;
-      report += list.map(e => {
-        // 損失為 0 的死亡/破產也照樣列
-        if (e.loss > 0) return `・${e.text}（損失 ${fmt(e.loss)}）`;
-        return `・${e.text}`;
-      }).join("<br>");
-      report += "<br><br>";
-    }
+  // ===== 只有不是死亡時才計算退休後可撐幾年 =====
+  if (title !== "死亡意外") {
+    const annualCost = 600000; // 每年60萬
+    let yearsLeft = savings / annualCost;
+    yearsLeft = Math.round(yearsLeft * 10) / 10;
 
-    report += `這輩子總計損失：${fmt(totalLoss)}<br>`;
-    report += `<span class="small">（註：保險吸收的金額不算進「損失」，因為存款未扣款）</span>`;
+    let liveToAge = retireAge + yearsLeft;
+    liveToAge = Math.round(liveToAge * 10) / 10;
 
-    statusEl.innerHTML = report;
-    stateChipEl.textContent = "已結算";
+    report += `剩餘可用 ${yearsLeft} 年，您可以自在的活到 ${liveToAge} 歲<br>`;
+    report += `<span class="small">（每年消耗60萬 / 每月5萬）</span><br>`;
   }
+
+  report += "<br>";
+
+  // ===== 重大事件紀錄（無事不列）=====
+  const list = eventLog.filter(e => e.type !== "bankrupt" || true);
+  if (list.length > 0) {
+    report += `<b>重大事件紀錄：</b><br>`;
+    report += list.map(e => {
+      if (e.loss > 0) return `・${e.text}（損失 ${fmt(e.loss)}）`;
+      return `・${e.text}`;
+    }).join("<br>");
+    report += "<br><br>";
+  }
+
+  report += `這輩子總計損失：${fmt(totalLoss)}<br>`;
+  report += `<span class="small">（註：保險吸收的金額不算進「損失」，因為存款未扣款）</span>`;
+
+  statusEl.innerHTML = report;
+  stateChipEl.textContent = "已結算";
+}
+
 })();
 </script>
 
