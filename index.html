@@ -407,30 +407,40 @@ let monthlyCash = retireFund * 0.06 / 12;
 monthlyCash = Math.round(monthlyCash);
 
 report += `<b>假設同樣條件下，定期定額 6% 複利：</b><br>`;
-report += `退休時可累積：約 ${fmt(retireFund)} 元<br>`;
-report += `6% 配息後每月現金流：約 ${fmt(monthlyCash)} 元<br>`;
 
-// ===== 用退休金 + 配息 抵銷後再算可撐幾年 =====
+// ===== 死亡模式 =====
+if (title === "死亡意外") {
 
-const annualCost = 600000;
-const annualDividend = retireFund * 0.06;
+  report += `死亡時可累積：約 ${fmt(retireFund)} 元<br>`;
+  report += `您是否有足夠的存款或壽險能讓你心愛的家人往後衣食無憂？<br>`;
 
-if (annualDividend >= annualCost) {
-
-  report += `恭喜您，已可自在的度過餘生~<br>`;
-
+// ===== 正常退休模式 =====
 } else {
 
-  const realSpend = annualCost - annualDividend;
+  report += `退休時可累積：約 ${fmt(retireFund)} 元<br>`;
+  report += `6% 配息後每月現金流：約 ${fmt(monthlyCash)} 元<br>`;
 
-  let investYears = retireFund / realSpend;
-  investYears = Math.round(investYears * 10) / 10;
+  const annualCost = 600000;
+  const annualDividend = retireFund * 0.06;
 
-  let investLiveAge = retireAge + investYears;
-  investLiveAge = Math.round(investLiveAge * 10) / 10;
+  if (annualDividend >= annualCost) {
 
-  report += `剩餘可用 ${investYears} 年，可自在活到 ${investLiveAge} 歲<br>`;
+    report += `恭喜您，已可自在的度過餘生~<br>`;
+
+  } else {
+
+    const realSpend = annualCost - annualDividend;
+
+    let investYears = retireFund / realSpend;
+    investYears = Math.round(investYears * 10) / 10;
+
+    let investLiveAge = retireAge + investYears;
+    investLiveAge = Math.round(investLiveAge * 10) / 10;
+
+    report += `剩餘可用 ${investYears} 年，可自在活到 ${investLiveAge} 歲<br>`;
+  }
 }
+
 
 report += `<span class="small">（以目前月收入30%定期投入，年化6%估算）</span><br><br>`;
 
